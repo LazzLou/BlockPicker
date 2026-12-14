@@ -4,6 +4,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
+# Load files beside the script, even when it is run from another folder.
 ROOT=Path(__file__).resolve().parent
 CFG=json.loads((ROOT/'settings.json').read_text())
 CAL=ROOT/'camera_map.json'
@@ -15,6 +16,7 @@ PAD=40  # 20 mm at 2 px/mm
 W,H=2*(R-L)+2*PAD,2*(T-B)+2*PAD
 COLORS=['red','green','blue']
 WIN='BlockPicker'
+# Robot +Y points up in the preview, while image row numbers grow down.
 def pix(p):
     return PAD+round(2*(p[0]-L)),PAD+round(2*(T-p[1]))
 
@@ -22,6 +24,7 @@ def mapping(points):
     a=np.float32(points)
     if not cv.isContourConvex(a[:4]) or cv.contourArea(a[:4])<5000:
         raise ValueError('Check corner order or enlarge the camera view of the work area.')
+    # Fit using the four corners; the fifth click is only an accuracy check.
     m=cv.getPerspectiveTransform(a[:4],np.float32([pix(p) for p in MARKS[:4]]))
     pred=cv.perspectiveTransform(a[4:].reshape(1,1,2),m)[0,0]
     err=np.linalg.norm(pred-pix(MARKS[4]))/2
@@ -61,6 +64,7 @@ def calibrate(cap,identity):
 def detect(board,color,visible=None):
     hsv=cv.cvtColor(board,cv.COLOR_BGR2HSV)
     mask=np.zeros(board.shape[:2],np.uint8)
+    # Combine the selected color bands. Red wraps around the hue scale.
     for lo,hi,s,v in CFG['colors'][color]:
         mask |= cv.inRange(hsv,(lo,s,v),(hi,255,255))
     # Do not bridge the narrow dark gap between adjacent red cubes.
@@ -71,14 +75,17 @@ def detect(board,color,visible=None):
     for c in cv.findContours(mask,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE)[0]:
         x,y,w,h=cv.boundingRect(c)
         if x<=1 or y<=1 or x+w>=W-1 or y+h>=H-1:continue
+        # At 2 px/mm, accept sides of about 16–36 mm.
         (u,v),(a,b),_=cv.minAreaRect(c)
         if min(a,b)<32 or max(a,b)>72 or cv.contourArea(c)<0.57*a*b:continue
         if visible is not None and not visible[c[:,0,1],c[:,0,0]].all():continue
+        # Undo the preview scale and padding to report robot X/Y in mm.
         xy=np.array([L+(u-PAD)/2,T-(v-PAD)/2])
         if not (L-1<=xy[0]<=R+1 and B-1<=xy[1]<=T+1):continue
         items.append((xy,(x,y,w,h)))
     return sorted(items,key=lambda t:t[0][0]),mask
 
+# Keep serial reads nonblocking so the camera and stop key stay responsive.
 class Link:
     def __init__(self,port):
         import serial
@@ -96,6 +103,7 @@ class Link:
         print('>',cmd,flush=True)
     def poll(self):
         self.buf+=self.dev.read(self.dev.in_waiting)
+        # One read can contain partial lines or several replies.
         while b'\n' in self.buf:
             row,self.buf=self.buf.split(b'\n',1)
             row=row.decode(errors='replace').strip()
@@ -159,8 +167,10 @@ def preview(cap,mat,args):
                 if not busy:
                     anchor=next((p for p,(x,y,w,h) in items if x<=pt[0]<x+w and y<=pt[1]<y+h),None)
                     stable=0
+            # A color match near the drop point is still excluded from pickup.
             candidates=[p for p,_ in items if np.linalg.norm(p-DROP)>=55]
             if anchor is None and len(candidates)==1 and not busy:anchor=candidates[0]
+            # Smooth the center while exactly one detection stays within 3 mm.
             matches=[p for p in candidates if anchor is not None and np.linalg.norm(p-anchor)<3]
             if len(matches)==1 and not busy:
                 stable+=1
@@ -202,10 +212,12 @@ def preview(cap,mat,args):
                 elif k=='o':
                     if link.armed:link.send('OPEN')
                     else:message='Verify start pose and press A first.'
+                # Wait for eight stable frames before sending a target.
                 elif stable<8:message='Select a stationary cube outside the drop zone.'
                 elif k!='k' and not link.opened:message='Verify start pose, then A and O.'
                 else:
                     cmd={'k':'PLAN','h':'HOVER','p':'PICK'}[k]
+                    # Take one snapshot of the target; the Mega owns the cycle.
                     link.send(cmd+' '+' '.join(f'{v:.1f}' for v in [*anchor,*DROP]))
                     message='Wait for completion. Keep the drop location clear.'
                     anchor=None;stable=0
@@ -225,6 +237,7 @@ def main():
     cap=cv.VideoCapture(args.camera,{'dshow':cv.CAP_DSHOW,'auto':cv.CAP_ANY,'msmf':cv.CAP_MSMF}[args.backend])
     try:
         for _ in range(8):img=read(cap)
+        # A saved map belongs to this camera stream and reference layout.
         identity=[args.camera,args.backend,list(img.shape[:2]),MARKS.tolist()]
         cv.namedWindow(WIN,cv.WINDOW_AUTOSIZE)
         if args.calibrate:calibrate(cap,identity);return
