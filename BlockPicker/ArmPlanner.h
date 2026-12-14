@@ -9,6 +9,7 @@ static Pose interpolatePose(const Pose &a,const Pose &b,float f) {
   for(uint8_t i=0;i<4;i++) p.q[i]=a.q[i]+f*(b.q[i]-a.q[i]);
   return p;
 }
+// Sample the joint path to check servo limits and modeled clearance.
 static bool airPath(const Pose &a,const Pose &b,bool (*stop)()) {
   uint16_t n=(uint16_t)ceilf(maxJointDelta(a,b)/PATH_SAMPLE_DEG);
   if(!n)n=1;
@@ -107,6 +108,7 @@ struct Search {
   }
 };
 
+// Used by manual CHECK and MOVE. Automatic cycles use Cycle.h instead.
 static bool choosePose(const Point &x,const Pose &start,Plan &plan,bool (*stop)()=nullptr) {
   if(!validTarget(x)||!airPose(start))return false;
   float r=hypotf(x.x,x.y),h=x.z+toolZOffset-BASE_HEIGHT_MM;

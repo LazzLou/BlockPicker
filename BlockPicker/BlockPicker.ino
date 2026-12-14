@@ -42,6 +42,7 @@ void writeGrip(int us) {
   if(armed && us==GRIP_CLOSE_US && forward(current).z+toolZOffset-CLOSED_Z_OFFSET_MM<MIN_TCP_Z_MM-0.001f){
     Serial.println(F("ERR CLOSE: raise arm first; closed tip below table"));return;
   }
+  // At 50 Hz, convert pulse width in microseconds to 12-bit PWM ticks.
   if(pwm.setPWM(GRIP_CHANNEL,0,(uint16_t)((us*4096L+10000L)/20000L))!=0){
     Serial.println(F("ERR GRIP PWM WRITE"));return;
   }
@@ -78,6 +79,7 @@ bool readLine(char c,bool busy) {
   return false;
 }
 
+// Drain serial input during planning and motion so ! can interrupt either.
 bool stopRequested() {
   while(Serial.available())readLine((char)Serial.read(),true);
   return stopped;
@@ -92,6 +94,7 @@ void finishMotion(bool ok) {
   }
 }
 
+// Track the last commanded pose after all four writes succeed.
 bool outputPose(const Pose &p) {
   if(!driverOK||!armed||!airPose(p))return false;
   for(uint8_t i=0;i<4;i++) {
@@ -136,6 +139,7 @@ bool waitGrip(unsigned long ms){
   while(millis()-t<ms){if(stopRequested())return false;delay(1);}
   return true;
 }
+// Use the same waypoints for descent and lift, with one gripper action.
 bool runColumn(const Column &c,bool pick){
   for(int i=STEPS-1;i>=0;i--)if(!moveTo(c.q[i]))return false;
   if(!waitGrip(250))return false;
@@ -146,6 +150,7 @@ bool runColumn(const Column &c,bool pick){
   for(int i=1;i<=STEPS;i++)if(!moveTo(c.q[i]))return false;
   return true;
 }
+// Hover preview skips both descents and gripper actions.
 bool runCycle(const Cycle &c,bool hover){
   Serial.println(F("APPROACH"));
   if(!moveTo(c.pick.q[STEPS]))return false;
@@ -170,6 +175,7 @@ void cycleCommand(const char *op,const char **args){
   stopped=false;
   static Cycle c;
   float saved=toolZOffset;
+  // Build both columns with the closed-tip model before sending any motion.
   toolZOffset=CLOSED_Z_OFFSET_MM;
   bool ok=buildCycle(c,xy,current,stopRequested);
   toolZOffset=saved;
@@ -178,6 +184,7 @@ void cycleCommand(const char *op,const char **args){
   }
   Serial.print(F("PITCH pick/drop "));Serial.print(pitchOf(c.pick.q[0]),1);
   Serial.print(' ');Serial.println(pitchOf(c.drop.q[0]),1);
+  // PLAN reports the result without moving the arm.
   if(preview){Serial.println(F("PLAN OK"));return;}
   Serial.println(runCycle(c,hover)?F("CYCLE DONE"):F("ERR CYCLE HALTED; inspect arm and grip"));
 }

@@ -16,9 +16,11 @@ static float rightTrim(float x){
 constexpr float GRASP_Z=12.5f+PICK_DZ, RELEASE_Z=14.5f, LIFT_MM=60;
 static_assert(GRASP_Z>=0, "Grasp below table");
 const uint8_t STEPS=6;
+// q[0] is the grasp or release pose; q[STEPS] is the hover pose.
 struct Column {Pose q[STEPS+1];};
 struct Cycle {Column pick,drop; Pose home;};
 
+// Check sampled poses against the minimum tip height for this segment.
 static bool segmentOK(const Pose &a,const Pose &b,float floorZ,bool (*stop)()){
   int n=1+(int)ceilf(maxJointDelta(a,b)/PATH_SAMPLE_DEG);
   for(int i=0;i<=n;i++){
@@ -34,6 +36,7 @@ static bool segmentOK(const Pose &a,const Pose &b,float floorZ,bool (*stop)()){
 static bool column(float x,float y,float z,float lift,const Pose &from,Column &out,bool (*stop)()){
   if(y<=0 || hypotf(x,y)>UPPER_ARM_MM+FOREARM_MM+TOOL_MM)return false;
   float yaw=toDeg(atan2f(x,y));
+  // Start vertical, then try both directions in 5-degree steps up to 35 degrees.
   for(int k=0;k<=14;k++){
     int pitch=-90+((k+1)/2)*(k%2?5:-5);
     for(int branch=0;branch<2;branch++){
@@ -62,11 +65,13 @@ static bool column(float x,float y,float z,float lift,const Pose &from,Column &o
 }
 static bool buildCycle(Cycle &c,const float *xy,const Pose &start,bool (*stop)()){
   c.home=start;
+  // Check the drop exclusion radius before and after pickup correction.
   if(hypotf(xy[0]-xy[2],xy[1]-xy[3])<55)return false;
   const float px=xy[0]+PICK_DX+rightTrim(xy[0]), py=xy[1]+PICK_DY;
   if(hypotf(px-xy[2],py-xy[3])<55)return false;
   // Keep original hover height while lowering the bottom of the approach.
   if(!column(px,py,GRASP_Z,LIFT_MM-PICK_DZ,start,c.pick,stop))return false;
+  // Check the transfer into the drop column, plus the return to the start.
   if(!column(xy[2],xy[3],RELEASE_Z,LIFT_MM,c.pick.q[STEPS],c.drop,stop))return false;
   return segmentOK(c.drop.q[STEPS],start,45,stop);
 }

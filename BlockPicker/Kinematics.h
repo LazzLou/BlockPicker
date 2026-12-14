@@ -5,6 +5,7 @@
 static float toRad(float x) { return x * 0.017453292519943295f; }
 static float toDeg(float x) { return x * 57.29577951308232f; }
 static float pitchOf(const Pose &p) { return p.q[1]+p.q[2]+p.q[3]; }
+// Convert between commanded pulses and modeled joint angles.
 static float angleOf(uint8_t i,float us) {
   float slope=us<=REF_US[i]?DEG_PER_US_LOW[i]:DEG_PER_US_HIGH[i];
   return REF_DEG[i]+(us-REF_US[i])*slope;
@@ -26,6 +27,7 @@ static Pose fromPulses(const float *u) {
   for(uint8_t i=0;i<4;i++) p.q[i]=angleOf(i,u[i]);
   return p;
 }
+// Find the tip in the arm plane, then rotate that plane by the base yaw.
 static Point forward(const Pose &p) {
   float a=toRad(p.q[1]), b=toRad(p.q[1]+p.q[2]);
   float t=toRad(pitchOf(p)), yaw=toRad(p.q[0]);
@@ -77,8 +79,10 @@ static uint16_t solutionsAt(const Point &x,float pitch,Pose *out,uint8_t capacit
     if(radius>=0.001f && (radial?x.y>0:x.y<0))continue;
     float signedR=radial?-radius:radius;
     float yaw=yaw0+(radial?180:0);
+    // Subtract the tool from the target to find the wrist position.
     float rw=signedR-TOOL_MM*cosf(toRad(pitch));
     float zw=x.z+toolZOffset-BASE_HEIGHT_MM-TOOL_MM*sinf(toRad(pitch));
+    // Use the cosine rule for the two elbow configurations.
     float d=(rw*rw+zw*zw-UPPER_ARM_MM*UPPER_ARM_MM-FOREARM_MM*FOREARM_MM)/(2*UPPER_ARM_MM*FOREARM_MM);
     if(d < -1.000001f || d > 1.000001f) continue;
     d=fmaxf(-1,fminf(1,d));

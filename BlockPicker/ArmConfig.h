@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
+// Hardware settings and measured limits. Pulse widths are in microseconds.
 const uint8_t GRIP_CHANNEL=15;
 const int GRIP_OPEN_US=960, GRIP_CLOSE_US=1340;
 const uint8_t CHANNEL[4]={10,11,12,13};
@@ -31,4 +32,5 @@ const float PATH_SAMPLE_DEG=0.5f;
 
 
 struct Point { float x,y,z; };
+// Joint order: base yaw, shoulder, elbow, wrist. Angles are in degrees.
 struct Pose { float q[4]; };
